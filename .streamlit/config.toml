@@ -1,0 +1,7 @@
+[theme]
+base = "light"
+primaryColor = "#C2410C"
+chartCategoricalColors = ["#C2410C", "#5B6476", "#0F766E", "#7C3AED"]
+
+[browser]
+gatherUsageStats = false
