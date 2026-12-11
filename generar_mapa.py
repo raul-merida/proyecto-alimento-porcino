@@ -148,10 +148,23 @@ const fmt = n => Math.round(n).toLocaleString("es-MX");
 const ESTADOS = ["Campeche", "Quintana Roo", "Tabasco", "Yucatán"];
 
 const mapa = L.map("mapa", { preferCanvas: true }).setView([19.6, -90.0], 7);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+// Fondo de Esri: funciona aunque el archivo se abra con doble clic (file://).
+// OpenStreetMap bloquea esas peticiones porque llegan sin sitio de origen; queda como respaldo.
+const fondoEsri = L.tileLayer(
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+  attribution: "Fondo: Esri, HERE, Garmin, &copy; colaboradores de OpenStreetMap",
   maxZoom: 18,
 }).addTo(mapa);
+let erroresFondo = 0;
+fondoEsri.on("tileerror", () => {
+  if (++erroresFondo === 5 && location.protocol !== "file:") {
+    mapa.removeLayer(fondoEsri);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+      maxZoom: 18,
+    }).addTo(mapa);
+  }
+});
 mapa.fitBounds(L.latLngBounds([...DATOS.municipios, ...DATOS.centros].map(p => [p.lat, p.lon])), { padding: [20, 20] });
 
 const capaMunicipios = L.layerGroup().addTo(mapa);

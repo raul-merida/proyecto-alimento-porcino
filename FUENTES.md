@@ -1,4 +1,4 @@
-# Fuentes de datos
+﻿# Fuentes de datos
 
 Proyecto: ¿Dónde poner un centro de distribución de alimento balanceado para granjas porcícolas en el sureste?
 Abarca Campeche (04), Quintana Roo (23), Tabasco (27) y Yucatán (31).
@@ -9,7 +9,7 @@ Todos los datos son abiertos y públicos. Ninguno identifica a una persona.
 
 | Archivo | Qué es | Cómo se genera |
 |---|---|---|
-| `mapa_interactivo.html` | Mapa con controles de estados, mínimo de cerdos (múltiplos de 10,000), mínimo de habitantes (múltiplos de 10,000) y radio de reparto. Se abre con doble clic; necesita internet para el fondo del mapa (OpenStreetMap) y la librería Leaflet | `generar_mapa.py` |
+| `mapa_interactivo.html` | Mapa con controles de estados, mínimo de cerdos (múltiplos de 10,000), mínimo de habitantes (múltiplos de 10,000) y radio de reparto. Se abre con doble clic; necesita internet para el fondo del mapa (Esri) y la librería Leaflet | `generar_mapa.py` |
 | `app.py` (en la raíz) | App de Streamlit con el mismo cálculo: controles de estados, cerdos, habitantes y radio; recomendación, cifra clave, mapa, gráficas, fuentes, límites y equipo. Se corre con `streamlit run app.py` | Lee `datos/` |
 | `presentacion_centro_distribucion.pptx` | 10 diapositivas con gráficas nativas de PowerPoint y notas del orador con las cifras | `generar_presentacion.py` |
 
