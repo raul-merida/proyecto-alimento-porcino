@@ -264,10 +264,10 @@ texto(s, 0.8, 0.9, 11.5, 0.4, "BIG DATA · PROYECTO FINAL · DE LOS DATOS A LA D
 texto(s, 0.8, 1.5, 11.5, 2.4, "¿Dónde poner un centro de distribución de alimento balanceado para granjas porcícolas en el sureste?",
       size=44, bold=True, font=TITULAR, color=BLANCO, nombre="Título")
 texto(s, 0.8, 4.15, 11.5, 0.5, "Campeche · Quintana Roo · Tabasco · Yucatán", size=20, color=CERDO_CLARO, nombre="Subtítulo")
-texto(s, 0.8, 5.4, 11.5, 0.9, ["Equipo: Nombre 1 · Nombre 2 · Nombre 3",
+texto(s, 0.8, 5.4, 11.5, 0.9, ["Equipo: Jenaro Medina · Juan José Molina · Raúl Sandoval",
                                "Universidad Marista de Mérida · Big Data"], size=16, color=BLANCO, nombre="Equipo")
 s.notes_slide.notes_text_frame.text = (
-    "Presentar al equipo y la pregunta. Antes de exponer, cambiar 'Nombre 1, 2, 3' por los nombres reales. "
+    "Presentar al equipo y la pregunta. "
     "Tener abierto el mapa interactivo (mapa_interactivo.html) para la demostración en vivo.")
 
 # ---------------------------------------------------------------------------

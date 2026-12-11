@@ -13,7 +13,7 @@ import pydeck as pdk
 import streamlit as st
 
 DATOS = Path(__file__).parent / "datos"
-EQUIPO = ["Integrante 1", "Integrante 2", "Integrante 3"]  # Cambiar por los nombres del equipo
+EQUIPO = ["Jenaro Medina", "Juan José Molina", "Raúl Sandoval"]
 ESTADOS = ["Campeche", "Quintana Roo", "Tabasco", "Yucatán"]
 
 st.set_page_config(page_title="Centro de distribución de alimento porcino", page_icon=":material/agriculture:", layout="wide")
