@@ -23,7 +23,7 @@ Todos los datos son abiertos y públicos. Ninguno identifica a una persona.
 | `cabecera`, `lat`, `lon` | Cabecera municipal (localidad 0001 del ITER) y sus coordenadas. Es la ubicación aproximada de los cerdos del municipio | INEGI, Censo de Población y Vivienda 2020, ITER |
 | `cerdos_total` | Existencias de porcinos (cabezas) | INEGI, Censo Agropecuario 2022, cuadro `ca2022_gan25` |
 | `lechones`, `engorda`, `reemplazo`, `desecho`, `sementales`, `hembras_paridas` | Existencias por función zootécnica | Mismo cuadro |
-| `unidades_produccion` | Unidades de producción con cría y explotación de porcinos | INEGI, Censo Agropecuario 2022, cuadro `ca2022_gan24` |
+| `unidades_produccion` | Unidades de producción con cría de porcinos (columna C; hasta la versión sin Kekén se leía por error la A, total de unidades agropecuarias) | INEGI, Censo Agropecuario 2022, cuadro `ca2022_gan24` |
 
 - **Fecha:** existencias al 15 de septiembre de 2022.
 - **Totales:** Yucatán 1,606,202; Tabasco 96,016; Campeche 72,833; Quintana Roo 17,729. Suman 1,792,780 cerdos.
@@ -125,3 +125,12 @@ Con esos valores, el mejor sitio es Abalá, Yucatán: 976,801 cerdos a 50 km (63
 - **Fechas distintas:** censo agropecuario de septiembre de 2022, ITER de 2020, ENIGH de 2024 y DENUE de noviembre de 2026.
 - **Granjas integradas:** las granjas grandes pueden fabricar su propio alimento y no comprar a terceros.
 - **Producción de las plantas:** el DENUE dice cuántas personas trabajan en cada planta, pero no cuánto alimento producen.
+
+## Traspatio (estimación)
+
+Ninguna fuente abierta lista las granjas de traspatio. `generar_presentacion.py --traspatio` las estima así:
+
+- **Unidades de traspatio** = unidades con cría de porcinos del Censo − granjas de SEMARNAT del municipio (solo hay en Yucatán; en los otros 3 estados todas las unidades cuentan como traspatio).
+- **Cerdos de traspatio** = cerdos del Censo − capacidad de las granjas de SEMARNAT, **por estado**. Por municipio no cuadra: en 23 municipios de Yucatán la capacidad supera las existencias (capacidad no es existencia y hay granjas registradas en otro municipio).
+- En Yucatán el resultado incluye granjas medianas de menos de 1,000 cerdos, que SEMARNAT no registra.
+- Nombres corregidos para cruzar con el Censo: `Dzan` → Dzán, `Suma de Hidalgo` → Suma.

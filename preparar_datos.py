@@ -82,7 +82,8 @@ existencias = leer_tabulado(
     {1: "municipio", 3: "cerdos_total", 4: "lechones", 5: "engorda", 6: "reemplazo",
      7: "desecho", 8: "sementales", 9: "hembras_paridas"},
 )
-unidades = leer_tabulado(crudos / "ca2022_gan24.xlsx", {1: "municipio", 3: "unidades_produccion"})
+# Columna 5 = "Con cría de porcinos" (la 3 es el total de unidades agropecuarias, con o sin cerdos).
+unidades = leer_tabulado(crudos / "ca2022_gan24.xlsx", {1: "municipio", 5: "unidades_produccion"})
 
 cabeceras = localidades[localidades["LOC"] == "0001"][["ENTIDAD", "NOM_MUN", "NOM_LOC", "lat", "lon"]]
 cabeceras.columns = ["cve_ent", "municipio", "cabecera", "lat", "lon"]

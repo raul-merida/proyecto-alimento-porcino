@@ -290,7 +290,7 @@ function actualizar() {
 
   mun.forEach(m => L.circleMarker([m.lat, m.lon], {
     radius: 4 + Math.sqrt(m.cerdos_total) / 30, color: "#7c2d12", weight: 1, fillColor: "#c2410c", fillOpacity: .55,
-  }).bindPopup(`<b>${m.municipio}, ${m.estado}</b><br>${fmt(m.cerdos_total)} cerdos<br>${fmt(m.engorda)} en engorda · ${fmt(m.hembras_paridas)} hembras paridas<br>${fmt(m.unidades_produccion)} unidades de producción<br><small>Ubicado en la cabecera: ${m.cabecera}</small>`).addTo(capaMunicipios));
+  }).bindPopup(`<b>${m.municipio}, ${m.estado}</b><br>${fmt(m.cerdos_total)} cerdos<br>${fmt(m.engorda)} en engorda · ${fmt(m.hembras_paridas)} hembras paridas<br>${fmt(m.unidades_produccion)} unidades de producción con cerdos<br><small>Ubicado en la cabecera: ${m.cabecera}</small>`).addTo(capaMunicipios));
 
   // Tamaño = consumo estimado de carne de cerdo (con 25 kg queda igual que el tamaño por habitantes de la versión 1).
   cen.forEach(c => L.circleMarker([c.lat, c.lon], {

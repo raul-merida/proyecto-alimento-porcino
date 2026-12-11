@@ -4,7 +4,10 @@ Todas las cifras se calculan aquí desde los CSV limpios, con la misma lógica
 que el mapa interactivo (generar_mapa.py) y que verificar_cifras.py.
 
 Uso:
-    python generar_presentacion.py <carpeta datos> <archivo pptx de salida>
+    python generar_presentacion.py <carpeta datos> <archivo pptx de salida> [NOTA] [MAPA] [--traspatio | --comentarios]
+
+    --traspatio    agrega las diapositivas con la estimación de unidades de traspatio
+    --comentarios  en lugar de la presentación de resultados, genera la de comentarios y observaciones
 """
 
 import math
@@ -21,10 +24,14 @@ from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Inches, Pt
 
-datos = Path(sys.argv[1])
-salida = Path(sys.argv[2])
-NOTA = sys.argv[3] if len(sys.argv) > 3 else ""  # etiqueta opcional de la versión, p. ej. "Sin plantas de Kekén"
-MAPA = sys.argv[4] if len(sys.argv) > 4 else "mapa_interactivo_v2.html"  # archivo del mapa que acompaña a esta versión
+args = [a for a in sys.argv[1:] if not a.startswith("--")]
+opciones = {a for a in sys.argv[1:] if a.startswith("--")}
+datos = Path(args[0])
+salida = Path(args[1])
+NOTA = args[2] if len(args) > 2 else ""  # etiqueta opcional de la versión, p. ej. "Sin plantas de Kekén"
+MAPA = args[3] if len(args) > 3 else "mapa_interactivo_v2.html"  # archivo del mapa que acompaña a esta versión
+TRASPATIO = "--traspatio" in opciones
+COMENTARIOS = "--comentarios" in opciones
 salida.parent.mkdir(parents=True, exist_ok=True)
 
 # ---------------------------------------------------------------------------
@@ -91,6 +98,30 @@ if HAY_GRANJAS:
     etiquetas_tramos = [f"{a // 1000}–{(a + 5000) // 1000}" for a in range(0, 50_000, 5_000)] + ["50 o más"]
     tramos = pd.cut(gra_cap.capacidad, limites_tramos, right=False, labels=etiquetas_tramos).value_counts().reindex(etiquetas_tramos)
 fuera_yuc = r50[r50.estado != "Yucatán"].iloc[0]
+
+# Traspatio (estimación). Ninguna fuente abierta lista las granjas de traspatio. Se estima por municipio:
+#   unidades de traspatio = unidades con cerdos (Censo 2022) - granjas grandes de SEMARNAT (solo hay en Yucatán)
+#   cerdos de traspatio   = cerdos del Censo - capacidad de esas granjas (por estado; por municipio no cuadra,
+#                           porque la capacidad no es la existencia y algunas granjas se registran en otro municipio)
+if (TRASPATIO or COMENTARIOS) and HAY_GRANJAS:
+    g_mun = gra.assign(municipio=gra.municipio.replace({"Dzan": "Dzán", "Suma de Hidalgo": "Suma"}))  # nombres como en el Censo
+    g_mun = g_mun.groupby("municipio").agg(granjas=("clave", "size"), capacidad=("capacidad", "sum"))
+    tras = mun.merge(g_mun, left_on="municipio", right_index=True, how="left").fillna({"granjas": 0, "capacidad": 0})
+    tras.loc[tras.estado != "Yucatán", ["granjas", "capacidad"]] = 0
+    tras["unidades_traspatio"] = (tras.unidades_produccion - tras.granjas).clip(lower=0)
+    sitio = mun[mun.municipio == mejor.municipio].iloc[0]
+    tras["cerca"] = [km(sitio, m) <= RADIO for m in tras.itertuples()]
+    tras_estado = tras.groupby("estado").agg(unidades=("unidades_produccion", "sum"), granjas=("granjas", "sum"),
+                                             traspatio=("unidades_traspatio", "sum"), cerdos=("cerdos_total", "sum"),
+                                             capacidad=("capacidad", "sum"))
+    tras_estado["cerdos_traspatio"] = (tras_estado.cerdos - tras_estado.capacidad).clip(lower=0)
+    tras_estado["por_unidad"] = tras_estado.cerdos_traspatio / tras_estado.traspatio
+    tras_estado = tras_estado.sort_values("traspatio", ascending=False)
+    total_tras = int(tras_estado.traspatio.sum())
+    cerdos_tras = int(tras_estado.cerdos_traspatio.sum())
+    tras_cerca = int(tras[tras.cerca].unidades_traspatio.sum())
+    top_tras = tras.nlargest(10, "unidades_traspatio")
+    mun_negativos = tras[(tras.estado == "Yucatán") & (tras.capacidad > tras.cerdos_total)]
 
 # ---------------------------------------------------------------------------
 # Estilo
@@ -304,6 +335,155 @@ F_DENUE = "INEGI, DENUE 11/2026 (SCIAN 311110)."
 F_ENIGH = "INEGI, ENIGH 2024 (cuadros 1.1 y 4.4 por entidad federativa)."
 
 # ---------------------------------------------------------------------------
+# Presentación de comentarios y observaciones (solo con --comentarios)
+# ---------------------------------------------------------------------------
+if COMENTARIOS:
+    if not HAY_GRANJAS:
+        raise SystemExit("--comentarios necesita granjas_semarnat.csv en la carpeta de datos")
+    F_TODAS = ("Fuentes: INEGI, Censo Agropecuario 2022; Censo de Población 2020 (ITER); ENIGH 2024; DENUE 11/2026; "
+               "SEMARNAT, granjas porcícolas de Yucatán.")
+    pct_cap_cerca = 100 * gra_cerca.capacidad.sum() / gra_cap.capacidad.sum()
+
+    # C1. Portada
+    s = nueva(oscuro=True)
+    texto(s, 0.8, 0.9, 11.5, 0.4, "BIG DATA · PROYECTO FINAL · COMENTARIOS Y OBSERVACIONES", size=14, bold=True,
+          color=AMBAR, nombre="Antetítulo")
+    texto(s, 0.8, 1.5, 11.5, 2.4, "Comentarios y observaciones sobre el análisis del centro de distribución",
+          size=44, bold=True, font=TITULAR, color=BLANCO, nombre="Título")
+    texto(s, 0.8, 4.15, 11.5, 0.5, "Qué sostiene la recomendación, qué tan confiables son los datos y qué sigue"
+          + (f"  ·  {NOTA}" if NOTA else ""), size=20, color=CERDO_CLARO, nombre="Subtítulo")
+    texto(s, 0.8, 5.4, 11.5, 0.9, ["Equipo: Jenaro Medina · Juan José Molina · Raúl Sandoval",
+                                   "Universidad Marista de Mérida · Big Data"], size=16, color=BLANCO, nombre="Equipo")
+    s.notes_slide.notes_text_frame.text = (
+        "Acompaña a la presentación de resultados con traspatio. Aquí no hay datos nuevos: son las lecturas, "
+        "las dudas sobre los datos y los siguientes pasos.")
+
+    # C2. La recomendación se sostiene
+    s = nueva()
+    titulo(s, f"La recomendación se sostiene: {mejor.municipio} llega a la mayoría de los cerdos y de las granjas grandes")
+    puntos = [
+        (f"{mejor.pct:.0f}%", f"de los cerdos del Censo están a {RADIO} km", "Calculado con la cabecera de cada municipio.", CERDO),
+        (f"{pct_cap_cerca:.0f}%", f"de la capacidad de las granjas SEMARNAT está a {RADIO} km",
+         "Confirma el sitio con la ubicación de cada granja, no solo con la cabecera.", CERDO),
+        (str(int(mejor.plantas)), f"plantas de alimento compiten a {RADIO} km",
+         "Es el costo de estar cerca de la demanda: casi todas están en Mérida y Umán.", PLANTA),
+    ]
+    for i, (v, et, com, color) in enumerate(puntos):
+        x = 0.6 + i * 4.1
+        tarjeta(s, x, 2.1, 3.8, 4.2, nombre=f"Tarjeta {i + 1}")
+        cifra(s, x + 0.35, 2.4, 3.1, v, et, color=color, size=48)
+        texto(s, x + 0.35, 4.0, 3.1, 1.5, com, size=15, color=OSCURO, nombre=f"Comentario {i + 1}")
+    fuente(s, F_TODAS)
+    numero_pagina(s)
+    s.notes_slide.notes_text_frame.text = (
+        f"{mejor.municipio}: {fmt(mejor.cerdos)} cerdos a {RADIO} km; {len(gra_cerca)} de {len(gra_cap)} granjas SEMARNAT con capacidad "
+        f"({fmt(gra_cerca.capacidad.sum())} cerdos). Las dos fuentes, medidas de forma distinta, apuntan al mismo sitio.")
+
+    # C3. Observaciones sobre los datos
+    s = nueva()
+    titulo(s, "Observaciones sobre los datos: lo que hay que leer con cuidado")
+    peor = mun_negativos.assign(dif=mun_negativos.capacidad - mun_negativos.cerdos_total).nlargest(1, "dif").iloc[0]
+    hop = tras[tras.estado == "Campeche"].nlargest(1, "unidades_traspatio").iloc[0]
+    obs = [
+        ("Corregimos las unidades de producción",
+         "Las versiones anteriores contaban todas las unidades agropecuarias, con o sin cerdos. Ahora contamos solo las que crían "
+         f"cerdos (Tabasco: {fmt(por_estado.loc['Tabasco', 'unidades_produccion'])}). La conclusión no cambia."),
+        ("Capacidad no es existencia",
+         f"En {len(mun_negativos)} municipios de Yucatán la capacidad de SEMARNAT supera los cerdos del Censo "
+         f"({peor.municipio}: {fmt(peor.capacidad)} contra {fmt(peor.cerdos_total)}). Una granja no siempre está llena."),
+        ("El traspatio es una estimación",
+         "Ninguna fuente lista las granjas de traspatio. En Yucatán la resta incluye granjas medianas de menos de 1,000 cerdos, "
+         "que SEMARNAT no registra."),
+        ("Solo Yucatán tiene granjas ubicadas",
+         "SENASICA no publica su padrón. Fuera de Yucatán todo cuenta como traspatio, aunque "
+         f"{hop.municipio} promedia {hop.cerdos_total / hop.unidades_produccion:.0f} cerdos por unidad: puede haber granjas medianas."),
+    ]
+    for i, (cab, cuerpo) in enumerate(obs):
+        x, y = 0.6 + (i % 2) * 6.15, 1.95 + (i // 2) * 2.4
+        tarjeta(s, x, y, 5.95, 2.2, nombre=f"Tarjeta {cab}")
+        circulo(s, x + 0.3, y + 0.3, 0.55, CERDO if i < 2 else CENTRO, str(i + 1), nombre=f"Número {i + 1}")
+        texto(s, x + 1.05, y + 0.3, 4.65, 0.45, cab, size=18, bold=True, nombre=f"Encabezado {cab}")
+        texto(s, x + 1.05, y + 0.8, 4.65, 1.3, cuerpo, size=14, color=TENUE, nombre=f"Texto {cab}")
+    fuente(s, F_TODAS)
+    numero_pagina(s)
+    s.notes_slide.notes_text_frame.text = (
+        "1) preparar_datos.py leía la columna A del cuadro ca2022_gan24 (total de unidades agropecuarias); ahora lee la C "
+        "(con cría de porcinos). Afectaba la diapositiva de cerdos por unidad de las presentaciones anteriores. "
+        "2) Municipios donde la capacidad supera las existencias: " + ", ".join(mun_negativos.municipio) + ".")
+
+    # C4. El traspatio es otro cliente
+    s = nueva()
+    titulo(s, "El traspatio es otro cliente: muchos productores, lejos del centro y con pocos cerdos")
+    lados = [
+        ("Granjas grandes (SEMARNAT)", CERDO, [
+            (fmt(len(gra)), "granjas en Yucatán"),
+            (fmt(gra_cap.capacidad.sum()), "cerdos de capacidad"),
+            (f"{pct_cap_cerca:.0f}%", f"de la capacidad a {RADIO} km de {mejor.municipio}"),
+        ], "Compran por tonelada: son el cliente del centro de distribución."),
+        ("Traspatio (estimación)", CENTRO, [
+            (fmt(total_tras), "unidades en los 4 estados"),
+            (fmt(cerdos_tras), "cerdos"),
+            (f"{100 * tras_cerca / total_tras:.0f}%", f"de las unidades a {RADIO} km de {mejor.municipio}"),
+        ], "Compran por bulto: conviene llegarles con forrajeras y distribuidores locales."),
+    ]
+    for i, (cab, color, cifras_lado, cierre) in enumerate(lados):
+        x = 0.6 + i * 6.15
+        tarjeta(s, x, 1.95, 5.95, 4.75, nombre=f"Tarjeta {cab}")
+        texto(s, x + 0.35, 2.15, 5.3, 0.45, cab, size=20, bold=True, color=color, nombre=f"Encabezado {cab}")
+        for j, (v, et) in enumerate(cifras_lado):
+            texto(s, x + 0.35, 2.8 + j * 0.9, 2.3, 0.6, v, size=30, bold=True, color=OSCURO, nombre=f"Cifra {cab} {j}")
+            texto(s, x + 2.75, 2.9 + j * 0.9, 2.95, 0.6, et, size=14, color=TENUE, nombre=f"Etiqueta {cab} {j}")
+        texto(s, x + 0.35, 5.6, 5.3, 0.9, cierre, size=15, bold=True, color=OSCURO, nombre=f"Cierre {cab}")
+    fuente(s, F_CA + " SEMARNAT, granjas porcícolas de Yucatán. Traspatio: estimación propia.")
+    numero_pagina(s)
+    s.notes_slide.notes_text_frame.text = (
+        "Comentario del equipo, no un dato: la forma de compra (tonelada contra bulto) es lo usual en el mercado y habría que "
+        f"confirmarla con productores. El traspatio está sobre todo en {tras_estado.index[0]} "
+        f"({fmt(tras_estado.traspatio.iloc[0])} unidades).")
+
+    # C5. El radio cambia el sitio
+    s = nueva()
+    titulo(s, "El sitio depende del radio de reparto: hay que medirlo con tiempos reales")
+    filas = [[f"{r} km", f"{row.municipio}, {row.estado}", fmt(row.cerdos), f"{row.pct:.0f}%", str(int(row.plantas))]
+             for r, row in sensibilidad]
+    tabla(s, 0.6, 2.1, 7.6, filas, [1.2, 2.6, 1.5, 1.1, 1.2],
+          ["Radio", "Mejor sitio", "Cerdos", "% del total", "Plantas"], nombre="Tabla sensibilidad", size=14, alto_fila=0.55)
+    tarjeta(s, 8.6, 2.1, 4.1, 2.75, nombre="Tarjeta lectura")
+    texto(s, 8.9, 2.35, 3.5, 2.35, [
+        [("Comentario", {"bold": True, "color": OSCURO, "size": 18})],
+        f"Con {RADIO} km gana {mejor.municipio}; con otros radios ganan municipios vecinos del mismo corredor.",
+        "Las distancias son en línea recta: con tiempos por carretera el radio real puede ser otro.",
+    ], size=15, color=TENUE, espacio=10, nombre="Texto lectura")
+    fuente(s, F_CA + " Mismo cálculo que el mapa interactivo (municipios con 10,000 cerdos o más).")
+    numero_pagina(s)
+    s.notes_slide.notes_text_frame.text = "Sensibilidad: " + "; ".join(
+        f"{r} km: {row.municipio} ({fmt(row.cerdos)} cerdos, {int(row.plantas)} plantas)" for r, row in sensibilidad)
+
+    # C6. Recomendaciones y siguientes pasos
+    s = nueva(oscuro=True)
+    titulo(s, "Recomendaciones y siguientes pasos", oscuro=True)
+    pasos = [
+        f"Visitar {mejor.municipio} y el corredor Maxcanú–Opichén–Muna para validar terrenos, caminos y clientes.",
+        "Pedir a SENASICA el padrón de granjas de los 4 estados para ubicar granjas medianas y de traspatio.",
+        "Preguntar a las granjas grandes cuánto alimento compran: las integradas, como Kekén, hacen el suyo.",
+        "Medir tiempos reales por carretera para fijar el radio de reparto.",
+        f"Para el traspatio, buscar distribuidores en {tras_estado.index[0]} y el sur de Campeche en lugar de reparto directo.",
+    ]
+    for i, p in enumerate(pasos):
+        y = 1.95 + i * 0.92
+        circulo(s, 0.6, y, 0.6, CERDO, str(i + 1), nombre=f"Paso {i + 1}")
+        texto(s, 1.45, y + 0.1, 11.2, 0.75, p, size=18, color=BLANCO, nombre=f"Texto paso {i + 1}")
+    fuente(s, "Recomendaciones del equipo a partir del análisis; no son datos de las fuentes.", oscuro=True)
+    numero_pagina(s, oscuro=True)
+    s.notes_slide.notes_text_frame.text = "Cerrar con los pasos que harían más confiable la decisión antes de invertir."
+
+    prs.save(salida)
+    print(f"Presentación de comentarios escrita en {salida} ({len(prs.slides)} diapositivas)")
+    for a in avisos:
+        print("AVISO:", a)
+    sys.exit()
+
+# ---------------------------------------------------------------------------
 # 1. Portada
 # ---------------------------------------------------------------------------
 s = nueva(oscuro=True)
@@ -399,7 +579,9 @@ numero_pagina(s, 5)
 s.notes_slide.notes_text_frame.text = (
     "Cerdos por unidad = cerdos / unidades de producción. "
     + "; ".join(f"{e}: {v:.1f}" for e, v in orden_u.por_unidad.items())
-    + ". Tabasco tiene más unidades que nadie pero casi todas con 1 o 2 cerdos: el cliente de un centro de distribución está en Yucatán.")
+    + f". Tabasco tiene más unidades con cerdos que nadie ({fmt(por_estado.loc['Tabasco', 'unidades_produccion'])}), "
+    f"pero con unos {por_estado.loc['Tabasco', 'por_unidad']:.0f} cerdos cada una: el cliente de un centro de distribución está en Yucatán. "
+    "Unidades = unidades de producción con cría de porcinos (columna C del cuadro ca2022_gan24).")
 
 # ---------------------------------------------------------------------------
 # 5b. Granjas porcícolas de SEMARNAT (solo si datos/ trae granjas_semarnat.csv)
@@ -423,6 +605,64 @@ if HAY_GRANJAS:
         + f". Dentro de {RADIO} km de {mejor.municipio}: {len(gra_cerca)} granjas con capacidad, {fmt(gra_cerca.capacidad.sum())} cerdos. "
         "Confirma la recomendación con datos de cada granja, no solo de la cabecera municipal. "
         "En el mapa, la barra de granjas va de 0 a 50,000 cerdos de 5,000 en 5,000.")
+
+# ---------------------------------------------------------------------------
+# 5c. Traspatio (estimación; solo con --traspatio)
+# ---------------------------------------------------------------------------
+if TRASPATIO and HAY_GRANJAS:
+    ABREV = {"Campeche": "Camp.", "Quintana Roo": "Q. Roo", "Tabasco": "Tab.", "Yucatán": "Yuc."}
+    primero = tras_estado.index[0]
+    s = nueva()
+    titulo(s, f"Estimamos {fmt(total_tras)} unidades de traspatio con cerdos; "
+              f"{100 * tras_estado.traspatio.iloc[0] / total_tras:.0f}% están en {primero}")
+    filas = [[e, fmt(r.unidades), fmt(r.granjas), fmt(r.traspatio), fmt(r.cerdos_traspatio), f"{r.por_unidad:.0f}"]
+             for e, r in tras_estado.iterrows()]
+    filas.append(["Total", fmt(tras_estado.unidades.sum()), fmt(tras_estado.granjas.sum()), fmt(total_tras), fmt(cerdos_tras),
+                  f"{cerdos_tras / total_tras:.0f}"])
+    tabla(s, 0.6, 2.0, 8.4, filas, [1.5, 1.45, 1.35, 1.4, 1.5, 1.2],
+          ["Estado", "Unidades con cerdos", "Granjas SEMARNAT", "Traspatio (est.)", "Cerdos de traspatio (est.)", "Cerdos por unidad"],
+          nombre="Tabla traspatio por estado", size=13, alto_fila=0.48)
+    tarjeta(s, 0.6, 5.1, 8.4, 1.2, nombre="Tarjeta método")
+    texto(s, 0.85, 5.25, 7.9, 0.95, [
+        [("Cómo lo estimamos. ", {"bold": True, "color": OSCURO}),
+         ("Ninguna fuente abierta lista las granjas de traspatio. Traspatio = unidades con cerdos del Censo menos las granjas de "
+          "SEMARNAT; cerdos = existencias del Censo menos la capacidad de esas granjas. Fuera de Yucatán no hay granjas "
+          "registradas, así que todas las unidades cuentan como traspatio.", {})]], size=13, color=TENUE, nombre="Texto método")
+    cifra(s, 9.5, 2.1, 3.3, fmt(cerdos_tras), f"cerdos de traspatio estimados ({100 * cerdos_tras / total_cerdos:.0f}% del total)",
+          size=36)
+    cifra(s, 9.5, 4.0, 3.3, f"{cerdos_tras / total_tras:.0f}", "cerdos por unidad de traspatio, en promedio", color=OSCURO, size=36)
+    fuente(s, F_CA + " Unidades: cuadro ca2022_gan24 (con cría de porcinos). Granjas: SEMARNAT, Yucatán.")
+    numero_pagina(s)
+    s.notes_slide.notes_text_frame.text = (
+        "Es una estimación, no un conteo. En Yucatán el 'traspatio' incluye también granjas medianas de menos de 1,000 cerdos, "
+        f"que SEMARNAT no registra; por eso su promedio ({tras_estado.loc['Yucatán', 'por_unidad']:.0f} cerdos por unidad) es alto. "
+        f"Por municipio la resta de cerdos no cuadra: en {len(mun_negativos)} municipios de Yucatán la capacidad de SEMARNAT "
+        "supera las existencias del Censo (capacidad no es existencia y hay granjas registradas en otro municipio), "
+        "así que los cerdos de traspatio se estiman por estado.")
+
+    s = nueva()
+    titulo(s, f"Solo {100 * tras_cerca / total_tras:.0f}% del traspatio está a {RADIO} km de {mejor.municipio}; "
+              "se concentra en Tabasco y el sur de Campeche")
+    grafica(s, XL_CHART_TYPE.BAR_CLUSTERED, 0.6, 2.3, 8.2, 4.4,
+            [f"{m} ({ABREV[e]})" for m, e in zip(top_tras.municipio, top_tras.estado)],
+            [("Unidades de traspatio", [int(v) for v in top_tras.unidades_traspatio])], [CERDO_CLARO], invertir=True,
+            ancho_hueco=45, nombre="Gráfica traspatio por municipio")
+    texto(s, 0.6, 1.95, 8.2, 0.3, "Los 10 municipios con más unidades de traspatio (estimación)", size=14, bold=True, color=TENUE,
+          nombre="Subtítulo gráfica")
+    tarjeta(s, 9.2, 2.3, 3.5, 4.4, nombre="Tarjeta lectura")
+    texto(s, 9.5, 2.6, 2.9, 3.9, [
+        [("Qué significa", {"bold": True, "color": OSCURO, "size": 18})],
+        f"{fmt(tras_cerca)} unidades de traspatio quedan a {RADIO} km de {mejor.municipio}.",
+        "Son muchos productores, lejos y con pocos cerdos: conviene llegarles por medio de forrajeras y distribuidores locales, "
+        "no desde el centro.",
+    ], size=15, color=TENUE, espacio=10, nombre="Texto lectura")
+    fuente(s, F_CA + " Traspatio = unidades con cerdos menos granjas SEMARNAT (solo hay en Yucatán).")
+    numero_pagina(s)
+    s.notes_slide.notes_text_frame.text = (
+        "Top 10: " + "; ".join(f"{m} ({e}) {fmt(u)} unidades, {fmt(c)} cerdos" for m, e, u, c in
+                               zip(top_tras.municipio, top_tras.estado, top_tras.unidades_traspatio, top_tras.cerdos_total))
+        + ". Algunos promedian más cerdos por unidad que el traspatio típico (p. ej. Hopelchén): puede haber granjas medianas "
+        "que ninguna fuente abierta ubica.")
 
 # ---------------------------------------------------------------------------
 # 6. Mercado de carne
