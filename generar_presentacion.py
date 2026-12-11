@@ -23,6 +23,8 @@ from pptx.util import Inches, Pt
 
 datos = Path(sys.argv[1])
 salida = Path(sys.argv[2])
+NOTA = sys.argv[3] if len(sys.argv) > 3 else ""  # etiqueta opcional de la versión, p. ej. "Sin plantas de Kekén"
+MAPA = sys.argv[4] if len(sys.argv) > 4 else "mapa_interactivo_v2.html"  # archivo del mapa que acompaña a esta versión
 salida.parent.mkdir(parents=True, exist_ok=True)
 
 # ---------------------------------------------------------------------------
@@ -66,7 +68,11 @@ top10 = mun.nlargest(10, "cerdos_total")
 pct_top10 = 100 * top10.cerdos_total.sum() / total_cerdos
 r50 = ranking(RADIO)
 mejor = r50.iloc[0]
-sensibilidad = [(r, ranking(r).iloc[0]) for r in (30, 50, 80, 100)]
+rankings = {r: ranking(r) for r in (30, 50, 80, 100)}
+sensibilidad = [(r, rk.iloc[0]) for r, rk in rankings.items()]
+# Municipios empatados con el ganador en cerdos y plantas (el mapa y la presentación eligen el primero alfabético).
+empates = {r: list(rk[(rk.cerdos == rk.iloc[0].cerdos) & (rk.plantas == rk.iloc[0].plantas)].municipio)
+           for r, rk in rankings.items()}
 plantas_mun = pla.groupby(["municipio", "estado"]).size().sort_values(ascending=False)
 plantas_yuc = int((pla.estado == "Yucatán").sum())
 plantas_merida_uman = int(pla.municipio.isin(["Mérida", "Umán"]).sum())
@@ -294,12 +300,13 @@ texto(s, 0.8, 0.9, 11.5, 0.4, "BIG DATA · PROYECTO FINAL · DE LOS DATOS A LA D
       color=AMBAR, nombre="Antetítulo")
 texto(s, 0.8, 1.5, 11.5, 2.4, "¿Dónde poner un centro de distribución de alimento balanceado para granjas porcícolas en el sureste?",
       size=44, bold=True, font=TITULAR, color=BLANCO, nombre="Título")
-texto(s, 0.8, 4.15, 11.5, 0.5, "Campeche · Quintana Roo · Tabasco · Yucatán", size=20, color=CERDO_CLARO, nombre="Subtítulo")
+texto(s, 0.8, 4.15, 11.5, 0.5, "Campeche · Quintana Roo · Tabasco · Yucatán" + (f"  ·  {NOTA}" if NOTA else ""), size=20,
+      color=CERDO_CLARO, nombre="Subtítulo")
 texto(s, 0.8, 5.4, 11.5, 0.9, ["Equipo: Jenaro Medina · Juan José Molina · Raúl Sandoval",
                                "Universidad Marista de Mérida · Big Data"], size=16, color=BLANCO, nombre="Equipo")
 s.notes_slide.notes_text_frame.text = (
     "Presentar al equipo y la pregunta. "
-    "Tener abierto el mapa interactivo (mapa_interactivo_v2.html) para la demostración en vivo.")
+    f"Tener abierto el mapa interactivo ({MAPA}) para la demostración en vivo.")
 
 # ---------------------------------------------------------------------------
 # 2. Pregunta y criterio
@@ -468,12 +475,15 @@ for i, (x, filas, cab) in enumerate([(0.6, yuc[:mitad], "Yucatán"), (4.75, yuc[
                                      (8.9, otros, "Tabasco, Campeche y Quintana Roo")]):
     texto(s, x, 1.55, 4.0, 0.3, cab, size=14, bold=True, color=PLANTA, nombre=f"Encabezado tabla {i + 1}")
     tabla(s, x, 1.95, sum(ANCHOS), filas, ANCHOS, ENC, nombre=f"Tabla plantas {i + 1}")
-fuente(s, "Fuente: " + F_DENUE + " Nombre del establecimiento tal como aparece en el DENUE (incluye centros de distribución y almacenes registrados en esa clase).")
+fuente(s, "Fuente: " + F_DENUE + " Nombre del establecimiento tal como aparece en el DENUE"
+          + (f". {NOTA}." if NOTA else " (incluye centros de distribución y almacenes registrados en esa clase)."))
 numero_pagina(s)
 s.notes_slide.notes_text_frame.text = (
     "Nombres tal como los registra el DENUE (por eso hay erratas como BALEANCEADOS). "
-    "Varias son del mismo grupo: Kekén / Grupo Porcícola Mexicano aparece como planta Hunucmá, planta Umán, P C P del Sureste, almacén y laboratorio. "
-    "Algunas no son fábricas grandes de alimento para cerdo (repostería para mascotas, dieta BARF, silo de maíz): el DENUE las clasifica en la misma actividad. "
+    + ("Varias son del mismo grupo: Kekén / Grupo Porcícola Mexicano aparece como planta Hunucmá, planta Umán, P C P del Sureste, almacén y laboratorio. "
+       if pla.raz_social.fillna("").str.contains("GRUPO PORCICOLA MEXICANO").any()
+       else "Esta versión no incluye las plantas de Kekén (Grupo Porcícola Mexicano). ")
+    + "Algunas no son fábricas grandes de alimento para cerdo (repostería para mascotas, dieta BARF, silo de maíz): el DENUE las clasifica en la misma actividad. "
     "Razón social: " + "; ".join(f"{r.planta}: {r.raz_social}" for r in orden_pla.itertuples() if isinstance(r.raz_social, str) and r.raz_social))
 
 # ---------------------------------------------------------------------------
@@ -526,9 +536,13 @@ s.notes_slide.notes_text_frame.text = (
     "Sensibilidad: " + "; ".join(
         f"{r} km: {b.municipio} con {fmt(b.cerdos)} cerdos y {int(b.plantas)} planta{'' if int(b.plantas) == 1 else 's'}"
         for r, b in sensibilidad)
-    + ". A 80 y 100 km hay empates exactos en cerdos y plantas (80 km: Acanceh, Seyé y Tecoh; 100 km: Chapab, Mama y Teabo); "
-      "se muestra el primero en orden alfabético, igual que el mapa. El radio de 50 km es un supuesto del equipo, no un dato: con un radio menor el sitio se mueve a Opichén "
-      "(menos cerdos, pero casi sin competencia) y con uno mayor a un punto más al centro del estado. "
+    + ". "
+    + ("Empates exactos en cerdos y plantas (" + "; ".join(
+        f"{r} km: {', '.join(m[:-1])} y {m[-1]}" for r, m in empates.items() if len(m) > 1)
+       + "); se muestra el primero en orden alfabético, igual que el mapa. "
+       if any(len(m) > 1 for m in empates.values()) else "")
+    + f"El radio de {RADIO} km es un supuesto del equipo, no un dato: con un radio menor el sitio se mueve a "
+      f"{sensibilidad[0][1].municipio} (menos cerdos, pero casi sin competencia) y con uno mayor a un punto más al centro del estado. "
       "Se puede mostrar en vivo moviendo el control de radio del mapa.")
 
 # ---------------------------------------------------------------------------
@@ -547,7 +561,7 @@ for i, (cab, cuerpo) in enumerate(limites):
     texto(s, x + 0.3, 2.3, 3.2, 0.45, cab, size=20, bold=True, color=AMBAR, nombre=f"Encabezado {cab}")
     texto(s, x + 0.3, 2.9, 3.2, 2.5, cuerpo, size=16, color=BLANCO, nombre=f"Texto {cab}")
 texto(s, 0.6, 5.85, 12.1, 0.8, [[("Mapa interactivo: ", {"bold": True, "color": AMBAR}),
-                                 ("mapa_interactivo_v2.html — cambia estados, cerdos, habitantes, radio y kg de cerdo por habitante para ver otros escenarios.",
+                                 (f"{MAPA} — cambia estados, cerdos, habitantes, radio y kg de cerdo por habitante para ver otros escenarios.",
                                   {"color": BLANCO})]], size=16, nombre="Mapa")
 fuente(s, "Fuentes: INEGI, Censo Agropecuario 2022; Censo de Población 2020 (ITER); ENIGH 2024; DENUE 11/2026.", oscuro=True)
 numero_pagina(s, 10, oscuro=True)

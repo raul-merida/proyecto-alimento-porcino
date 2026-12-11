@@ -9,12 +9,14 @@ internet para dibujar el fondo del mapa; los datos van incluidos en el archivo.
 
 import json
 import sys
+from html import escape as html_escape
 from pathlib import Path
 
 import pandas as pd
 
 datos = Path(sys.argv[1])
 salida = Path(sys.argv[2])
+NOTA = sys.argv[3] if len(sys.argv) > 3 else ""  # etiqueta opcional de la versión, p. ej. "Sin plantas de Kekén"
 salida.parent.mkdir(parents=True, exist_ok=True)
 
 municipios = pd.read_csv(datos / "municipios_cerdos.csv", dtype={"cve_ent": str})
@@ -92,7 +94,7 @@ PLANTILLA = r"""<!DOCTYPE html>
 <div class="app">
 <aside>
   <h1>¿Dónde poner un centro de distribución de alimento balanceado en el sureste?</h1>
-  <p class="sub">Cerdos por municipio, centros de población y plantas de alimento en Campeche, Quintana Roo, Tabasco y Yucatán.</p>
+  <p class="sub">Cerdos por municipio, centros de población y plantas de alimento en Campeche, Quintana Roo, Tabasco y Yucatán.__NOTA__</p>
 
   <h2>Controles</h2>
   <div class="control">
@@ -324,7 +326,8 @@ actualizar();
 </html>
 """
 
-html = PLANTILLA.replace("__DATOS__", json.dumps(paquete, ensure_ascii=False))
+nota_html = f' <b style="color:#0f766e">{html_escape(NOTA)}.</b>' if NOTA else ""
+html = PLANTILLA.replace("__NOTA__", nota_html).replace("__DATOS__", json.dumps(paquete, ensure_ascii=False))
 salida.write_text(html, encoding="utf-8")
 print(f"Mapa escrito en {salida} ({salida.stat().st_size / 1024:.0f} KB)")
 print(f"{len(paquete['municipios'])} municipios, {len(paquete['centros'])} centros, {len(paquete['plantas'])} plantas")
