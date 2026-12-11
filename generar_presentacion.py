@@ -34,6 +34,7 @@ pla = pd.read_csv(datos / "plantas_alimento.csv")
 con = pd.read_csv(datos / "consumo_carne_estado.csv")
 
 MIN_CERDOS, RADIO = 10_000, 50
+KG_BASE = 25  # valor inicial de la barra de consumo del mapa (0 a 50 kg, de 5 en 5)
 
 
 def km(a, b):
@@ -69,6 +70,8 @@ sensibilidad = [(r, ranking(r).iloc[0]) for r in (30, 50, 80, 100)]
 plantas_mun = pla.groupby(["municipio", "estado"]).size().sort_values(ascending=False)
 plantas_yuc = int((pla.estado == "Yucatán").sum())
 plantas_merida_uman = int(pla.municipio.isin(["Mérida", "Umán"]).sum())
+pob_centros_estado = cen.groupby("estado").poblacion.sum().sort_values(ascending=False)
+ton_por_kg = cen.poblacion.sum() / 1000  # toneladas al año por cada kg de consumo por habitante
 hocaba = r50[r50.municipio == "Hocabá"].iloc[0]
 fuera_yuc = r50[r50.estado != "Yucatán"].iloc[0]
 
@@ -141,7 +144,8 @@ def fuente(slide, t, oscuro=False):
     texto(slide, 0.6, 6.85, 12.1, 0.35, t, size=10, color=AMBAR if oscuro else TENUE, nombre="Fuente")
 
 
-def numero_pagina(slide, n, oscuro=False):
+def numero_pagina(slide, n=None, oscuro=False):
+    n = len(prs.slides)  # se llama justo después de crear la diapositiva: su número es el total actual
     texto(slide, 12.2, 6.85, 0.55, 0.35, str(n), size=10, color=AMBAR if oscuro else TENUE,
           align=PP_ALIGN.RIGHT, nombre="Número de diapositiva")
 
@@ -243,6 +247,33 @@ def grafica(slide, tipo, x, y, w, h, categorias, series, colores, formato="#,##0
     return ch
 
 
+def tabla(slide, x, y, w, filas, anchos, encabezado, nombre="Tabla", size=10, alto_fila=0.36):
+    """Tabla simple: encabezado en color de planta y filas alternas en gris claro."""
+    t = slide.shapes.add_table(len(filas) + 1, len(encabezado), Inches(x), Inches(y), Inches(w),
+                               Inches(alto_fila * (len(filas) + 1)))
+    t.name = nombre
+    tb = t.table
+    tb.first_row = True
+    for j, a in enumerate(anchos):
+        tb.columns[j].width = Inches(a)
+    for i in range(len(filas) + 1):
+        tb.rows[i].height = Inches(alto_fila)
+        for j in range(len(encabezado)):
+            c = tb.cell(i, j)
+            c.margin_left = c.margin_right = Inches(0.06)
+            c.margin_top = c.margin_bottom = Inches(0.02)
+            c.vertical_anchor = MSO_ANCHOR.MIDDLE
+            c.fill.solid()
+            c.fill.fore_color.rgb = PLANTA if i == 0 else (FONDO_TARJETA if i % 2 == 0 else BLANCO)
+            p = c.text_frame.paragraphs[0]
+            c.text_frame.word_wrap = True
+            r = p.add_run()
+            r.text = encabezado[j] if i == 0 else str(filas[i - 1][j])
+            r.font.name, r.font.size, r.font.bold = CUERPO, Pt(size), i == 0
+            r.font.color.rgb = BLANCO if i == 0 else OSCURO
+    return t
+
+
 def nueva(oscuro=False):
     s = prs.slides.add_slide(VACIA)
     fondo(s, OSCURO if oscuro else BLANCO)
@@ -268,7 +299,7 @@ texto(s, 0.8, 5.4, 11.5, 0.9, ["Equipo: Jenaro Medina · Juan José Molina · Ra
                                "Universidad Marista de Mérida · Big Data"], size=16, color=BLANCO, nombre="Equipo")
 s.notes_slide.notes_text_frame.text = (
     "Presentar al equipo y la pregunta. "
-    "Tener abierto el mapa interactivo (mapa_interactivo.html) para la demostración en vivo.")
+    "Tener abierto el mapa interactivo (mapa_interactivo_v2.html) para la demostración en vivo.")
 
 # ---------------------------------------------------------------------------
 # 2. Pregunta y criterio
@@ -286,7 +317,7 @@ for i, (n, cab, cuerpo, color) in enumerate(tarjetas):
     circulo(s, x + 0.35, 2.5, 0.7, color, n, nombre=f"Número {n}")
     texto(s, x + 0.35, 3.45, 3.1, 0.45, cab, size=20, bold=True, nombre=f"Encabezado {cab}")
     texto(s, x + 0.35, 4.0, 3.1, 1.9, cuerpo, size=16, color=TENUE, nombre=f"Texto {cab}")
-fuente(s, "El mapa interactivo permite cambiar estados, mínimos de cerdos y habitantes, y el radio de reparto.")
+fuente(s, "El mapa interactivo permite cambiar estados, mínimos de cerdos y habitantes, el radio de reparto y el consumo de cerdo por habitante.")
 numero_pagina(s, 2)
 s.notes_slide.notes_text_frame.text = (
     "Pregunta, destinatario y criterio. El criterio guía todo: maximizar cerdos alcanzables dentro del radio de reparto "
@@ -376,6 +407,30 @@ s.notes_slide.notes_text_frame.text = (
     + ". Es un promedio estatal: el mapa colorea los centros de población con el valor de su estado.")
 
 # ---------------------------------------------------------------------------
+# 6b. Consumo estimado de carne de cerdo (barra de kg del mapa)
+# ---------------------------------------------------------------------------
+s = nueva()
+titulo(s, f"Con {KG_BASE} kg por habitante, los centros de población comerían {ton_por_kg * KG_BASE / 1000:,.0f} mil toneladas de cerdo al año")
+ESCENARIOS = (10, KG_BASE, 50)
+grafica(s, XL_CHART_TYPE.COLUMN_CLUSTERED, 0.6, 2.3, 8.0, 4.4, list(pob_centros_estado.index),
+        [(f"{k} kg", [round(v * k / 1000) for v in pob_centros_estado.values]) for k in ESCENARIOS],
+        [CERDO_CLARO, CERDO, OSCURO], etiquetas=False, eje_valores=True, leyenda=True, ancho_hueco=60, superpuesta=-10,
+        nombre="Gráfica consumo por estado")
+texto(s, 0.6, 1.95, 8.0, 0.3, "Toneladas al año en centros de población, según el consumo por habitante",
+      size=14, bold=True, color=TENUE, nombre="Subtítulo gráfica")
+cifra(s, 9.1, 2.5, 3.6, fmt(ton_por_kg * KG_BASE), f"toneladas al año con {KG_BASE} kg por habitante", color=CENTRO, size=36)
+cifra(s, 9.1, 4.4, 3.6, f"+{fmt(ton_por_kg * 5)}", "toneladas por cada 5 kg más de consumo por habitante", color=CERDO, size=32)
+fuente(s, "Cálculo propio: habitantes (" + F_ITER + ") × kg por habitante ÷ 1,000. "
+          "Los kg son un supuesto: en el mapa se eligen con la barra de 0 a 50 kg, de 5 en 5.")
+numero_pagina(s)
+s.notes_slide.notes_text_frame.text = (
+    f"Toneladas al año = habitantes de los {len(cen)} centros de población × kg por habitante ÷ 1,000. "
+    + "; ".join(f"{e}: {fmt(v)} habitantes = {fmt(v * KG_BASE / 1000)} t con {KG_BASE} kg" for e, v in pob_centros_estado.items())
+    + f". Total con {KG_BASE} kg: {fmt(ton_por_kg * KG_BASE)} t; con 50 kg: {fmt(ton_por_kg * 50)} t. "
+      "El consumo no cambia el sitio recomendado (ese depende de los cerdos), pero dice cuánta carne demanda la zona. "
+      "Mostrar en vivo moviendo la barra de consumo del mapa.")
+
+# ---------------------------------------------------------------------------
 # 7. Competencia
 # ---------------------------------------------------------------------------
 s = nueva()
@@ -389,9 +444,37 @@ texto(s, 0.6, 1.95, 7.6, 0.3, "Plantas de alimento balanceado por municipio", si
 cifra(s, 8.8, 2.5, 3.9, f"{plantas_yuc} de {len(pla)}", "plantas están en Yucatán", color=PLANTA)
 cifra(s, 8.8, 4.5, 3.9, f"{int(pla.personal_ocupado.isin(['51 a 100 personas', '101 a 250 personas', '251 y más personas']).sum())}",
       "plantas tienen más de 50 empleados", color=PLANTA)
-fuente(s, "Fuente: " + F_DENUE + " Sin nombres ni datos de contacto.")
+fuente(s, "Fuente: " + F_DENUE + " La lista con el nombre de cada planta está en la siguiente diapositiva.")
 numero_pagina(s, 7)
 s.notes_slide.notes_text_frame.text = "Plantas por municipio: " + "; ".join(f"{m}, {e}: {v}" for (m, e), v in plantas_mun.items())
+
+# ---------------------------------------------------------------------------
+# 7b. Las plantas por nombre
+# ---------------------------------------------------------------------------
+s = nueva()
+titulo(s, f"Las {len(pla)} plantas de alimento balanceado, por nombre")
+CORTO = {"0 a 5 personas": "0–5", "6 a 10 personas": "6–10", "11 a 30 personas": "11–30", "31 a 50 personas": "31–50",
+         "51 a 100 personas": "51–100", "101 a 250 personas": "101–250", "251 y más personas": "251+"}
+orden_pla = pla.assign(_e=pla.estado.map({"Yucatán": 0, "Tabasco": 1, "Campeche": 2, "Quintana Roo": 3})).sort_values(
+    ["_e", "municipio", "planta"])
+yuc = [(r.planta, r.municipio, CORTO.get(r.personal_ocupado, r.personal_ocupado))
+       for r in orden_pla[orden_pla.estado == "Yucatán"].itertuples()]
+otros = [(r.planta, f"{r.municipio} ({ABREV[r.estado]})", CORTO.get(r.personal_ocupado, r.personal_ocupado))
+         for r in orden_pla[orden_pla.estado != "Yucatán"].itertuples()]
+mitad = math.ceil(len(yuc) / 2)
+ENC = ("Planta (nombre en el DENUE)", "Municipio", "Personal")
+ANCHOS = (2.25, 1.0, 0.75)
+for i, (x, filas, cab) in enumerate([(0.6, yuc[:mitad], "Yucatán"), (4.75, yuc[mitad:], "Yucatán (continúa)"),
+                                     (8.9, otros, "Tabasco, Campeche y Quintana Roo")]):
+    texto(s, x, 1.55, 4.0, 0.3, cab, size=14, bold=True, color=PLANTA, nombre=f"Encabezado tabla {i + 1}")
+    tabla(s, x, 1.95, sum(ANCHOS), filas, ANCHOS, ENC, nombre=f"Tabla plantas {i + 1}")
+fuente(s, "Fuente: " + F_DENUE + " Nombre del establecimiento tal como aparece en el DENUE (incluye centros de distribución y almacenes registrados en esa clase).")
+numero_pagina(s)
+s.notes_slide.notes_text_frame.text = (
+    "Nombres tal como los registra el DENUE (por eso hay erratas como BALEANCEADOS). "
+    "Varias son del mismo grupo: Kekén / Grupo Porcícola Mexicano aparece como planta Hunucmá, planta Umán, P C P del Sureste, almacén y laboratorio. "
+    "Algunas no son fábricas grandes de alimento para cerdo (repostería para mascotas, dieta BARF, silo de maíz): el DENUE las clasifica en la misma actividad. "
+    "Razón social: " + "; ".join(f"{r.planta}: {r.raz_social}" for r in orden_pla.itertuples() if isinstance(r.raz_social, str) and r.raz_social))
 
 # ---------------------------------------------------------------------------
 # 8. Recomendación
@@ -464,7 +547,7 @@ for i, (cab, cuerpo) in enumerate(limites):
     texto(s, x + 0.3, 2.3, 3.2, 0.45, cab, size=20, bold=True, color=AMBAR, nombre=f"Encabezado {cab}")
     texto(s, x + 0.3, 2.9, 3.2, 2.5, cuerpo, size=16, color=BLANCO, nombre=f"Texto {cab}")
 texto(s, 0.6, 5.85, 12.1, 0.8, [[("Mapa interactivo: ", {"bold": True, "color": AMBAR}),
-                                 ("mapa_interactivo.html — cambia estados, cerdos, habitantes y radio para ver otros escenarios.",
+                                 ("mapa_interactivo_v2.html — cambia estados, cerdos, habitantes, radio y kg de cerdo por habitante para ver otros escenarios.",
                                   {"color": BLANCO})]], size=16, nombre="Mapa")
 fuente(s, "Fuentes: INEGI, Censo Agropecuario 2022; Censo de Población 2020 (ITER); ENIGH 2024; DENUE 11/2026.", oscuro=True)
 numero_pagina(s, 10, oscuro=True)

@@ -27,8 +27,8 @@ paquete = {
                               "hembras_paridas", "unidades_produccion"]].to_dict("records"),
     "centros": centros[["estado", "municipio", "localidad", "lat", "lon", "poblacion",
                         "gasto_carne_anual_hab", "gasto_puerco_anual_hab", "gasto_carne_anual_mdp"]].to_dict("records"),
-    "plantas": plantas[["planta", "estado", "municipio", "localidad", "lat", "lon", "personal_ocupado",
-                        "fecha_alta"]].to_dict("records"),
+    "plantas": plantas[["planta", "raz_social", "estado", "municipio", "localidad", "lat", "lon", "personal_ocupado",
+                        "fecha_alta"]].fillna("").to_dict("records"),
     "consumo": consumo.to_dict("records"),
 }
 
@@ -79,6 +79,12 @@ PLANTILLA = r"""<!DOCTYPE html>
   table.consumo { width: 100%; border-collapse: collapse; font-size: .78rem; }
   table.consumo td, table.consumo th { padding: 3px 4px; text-align: right; border-bottom: 1px solid var(--borde); }
   table.consumo td:first-child, table.consumo th:first-child { text-align: left; }
+  .control label.titulo output#vKg { color: var(--centros); }
+  .plantas-lista h3 { font-size: .82rem; margin: 10px 0 4px; }
+  .plantas-lista ol { margin: 0; padding-left: 20px; font-size: .78rem; line-height: 1.35; }
+  .plantas-lista li { margin-bottom: 3px; cursor: pointer; }
+  .plantas-lista li:hover { color: var(--plantas); text-decoration: underline; }
+  .plantas-lista .det { color: var(--suave); }
   @media (max-width: 800px) { .app { grid-template-columns: 1fr; grid-template-rows: auto 70vh; height: auto; } }
 </style>
 </head>
@@ -108,6 +114,11 @@ PLANTILLA = r"""<!DOCTYPE html>
     <input type="range" id="radio" min="10" max="150" step="10" value="50">
     <div class="marcas"><span>10 km</span><span>150 km</span></div>
   </div>
+  <div class="control">
+    <label class="titulo" for="kg">Consumo de carne de cerdo por habitante <output id="vKg"></output></label>
+    <input type="range" id="kg" min="0" max="50" step="5" value="25">
+    <div class="marcas"><span>0 kg/año</span><span>50 kg/año</span></div>
+  </div>
 
   <h2>Números clave de la selección</h2>
   <div class="kpis">
@@ -115,25 +126,31 @@ PLANTILLA = r"""<!DOCTYPE html>
     <div class="kpi"><div class="v" id="kMun"></div><div class="e">municipios con granjas seleccionados</div></div>
     <div class="kpi"><div class="v" id="kPob"></div><div class="e">habitantes en centros de población</div></div>
     <div class="kpi"><div class="v" id="kPlantas"></div><div class="e">plantas de alimento (competencia)</div></div>
+    <div class="kpi" style="grid-column: span 2"><div class="v" id="kTon"></div><div class="e">toneladas de carne de cerdo al año que consumirían esos centros de población (habitantes × kg)</div></div>
   </div>
   <div class="recomendacion" id="recomendacion"></div>
 
   <h2>Leyenda</h2>
   <div class="leyenda">
     <div><span class="punto" style="background:var(--cerdos)"></span>Cerdos por municipio (tamaño = número de cerdos)</div>
-    <div><span class="punto" style="background:var(--centros)"></span>Centro de población (tamaño = habitantes; tono = gasto en carne por habitante del estado)</div>
-    <div><span class="punto" style="background:var(--plantas); border-radius:2px"></span>Planta de alimento balanceado</div>
+    <div><span class="punto" style="background:var(--centros)"></span>Centro de población (tamaño = consumo estimado de carne de cerdo; tono = gasto en carne por habitante del estado)</div>
+    <div><span class="punto" style="background:var(--plantas); border-radius:2px"></span>Planta de alimento balanceado (pasa el cursor para ver su nombre)</div>
     <div><span class="estrella" style="font-size:16px;line-height:16px">★</span>Sitio sugerido y su radio de reparto</div>
   </div>
 
   <h2>Gasto en carne por habitante al año</h2>
   <table class="consumo" id="tablaConsumo"></table>
 
+  <h2>Plantas de alimento balanceado (<span id="nPlantas"></span>)</h2>
+  <div class="plantas-lista" id="listaPlantas"></div>
+
   <div class="fuentes">
     <b>Fuentes:</b> INEGI, Censo Agropecuario 2022 (existencias de porcinos y unidades de producción por municipio, al 15 de septiembre de 2022);
     INEGI, Censo de Población y Vivienda 2020, ITER (población y coordenadas de localidades);
     INEGI, ENIGH 2024, tabulados por entidad federativa, cuadros 1.1 y 4.4 (gasto en carnes de los hogares);
-    INEGI, DENUE 11/2026, SCIAN 311110 (plantas de alimento balanceado).<br>
+    INEGI, DENUE 11/2026, SCIAN 311110 (plantas de alimento balanceado; nombre y razón social como aparecen en el DENUE).<br>
+    <b>Consumo:</b> toneladas = habitantes del centro de población × kg de carne de cerdo por habitante al año ÷ 1,000.
+    Los kg son un supuesto que eliges con la barra (0 a 50, de 5 en 5); no es un dato medido por localidad.<br>
     <b>Límites:</b> los cerdos se ubican en la cabecera de su municipio porque no hay datos abiertos de cada granja;
     el gasto en carne es un promedio estatal (todas las localidades de un estado tienen el mismo valor);
     las distancias son en línea recta.
@@ -145,6 +162,7 @@ PLANTILLA = r"""<!DOCTYPE html>
 <script>
 const DATOS = __DATOS__;
 const fmt = n => Math.round(n).toLocaleString("es-MX");
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ESTADOS = ["Campeche", "Quintana Roo", "Tabasco", "Yucatán"];
 
 const mapa = L.map("mapa", { preferCanvas: true }).setView([19.6, -90.0], 7);
@@ -185,6 +203,7 @@ const maxPob = Math.ceil(Math.max(...DATOS.centros.map(c => c.poblacion)) / 1000
 const sCerdos = document.getElementById("minCerdos");
 const sPob = document.getElementById("minPob");
 const sRadio = document.getElementById("radio");
+const sKg = document.getElementById("kg");
 sCerdos.max = maxCerdos; sCerdos.value = 10000;
 sPob.max = maxPob; sPob.value = 10000;
 document.getElementById("maxCerdosTxt").textContent = fmt(maxCerdos);
@@ -216,10 +235,12 @@ function km(a, b) {
 
 function actualizar() {
   const activos = new Set([...cajaEstados.querySelectorAll("input:checked")].map(i => i.value));
-  const minC = +sCerdos.value, minP = +sPob.value, radio = +sRadio.value;
+  const minC = +sCerdos.value, minP = +sPob.value, radio = +sRadio.value, kg = +sKg.value;
   document.getElementById("vCerdos").textContent = fmt(minC) + " cerdos";
   document.getElementById("vPob").textContent = fmt(minP) + " hab.";
   document.getElementById("vRadio").textContent = radio + " km";
+  document.getElementById("vKg").textContent = kg + " kg/año";
+  const ton = c => c.poblacion * kg / 1000;
 
   const mun = DATOS.municipios.filter(m => activos.has(m.estado) && m.cerdos_total >= minC);
   const cen = DATOS.centros.filter(c => activos.has(c.estado) && c.poblacion >= minP);
@@ -231,13 +252,32 @@ function actualizar() {
     radius: 4 + Math.sqrt(m.cerdos_total) / 30, color: "#7c2d12", weight: 1, fillColor: "#c2410c", fillOpacity: .55,
   }).bindPopup(`<b>${m.municipio}, ${m.estado}</b><br>${fmt(m.cerdos_total)} cerdos<br>${fmt(m.engorda)} en engorda · ${fmt(m.hembras_paridas)} hembras paridas<br>${fmt(m.unidades_produccion)} unidades de producción<br><small>Ubicado en la cabecera: ${m.cabecera}</small>`).addTo(capaMunicipios));
 
+  // Tamaño = consumo estimado de carne de cerdo (con 25 kg queda igual que el tamaño por habitantes de la versión 1).
   cen.forEach(c => L.circleMarker([c.lat, c.lon], {
-    radius: 3 + Math.sqrt(c.poblacion) / 90, color: "#4c1d95", weight: 1, fillColor: tono(c.gasto_carne_anual_hab), fillOpacity: .85,
-  }).bindPopup(`<b>${c.localidad}</b> (${c.municipio}, ${c.estado})<br>${fmt(c.poblacion)} habitantes<br>Gasto en carne: $${fmt(c.gasto_carne_anual_hab)} por habitante al año (puerco: $${fmt(c.gasto_puerco_anual_hab)})<br>Gasto total estimado en carne: $${c.gasto_carne_anual_mdp.toLocaleString("es-MX")} millones al año`).addTo(capaCentros));
+    radius: 3 + Math.sqrt(ton(c)) / 14.2, color: "#4c1d95", weight: 1, fillColor: tono(c.gasto_carne_anual_hab), fillOpacity: .85,
+  }).bindPopup(`<b>${c.localidad}</b> (${c.municipio}, ${c.estado})<br>${fmt(c.poblacion)} habitantes<br>Consumo estimado de carne de cerdo: <b>${fmt(ton(c))} toneladas al año</b> (con ${kg} kg por habitante)<br>Gasto en carne: $${fmt(c.gasto_carne_anual_hab)} por habitante al año (puerco: $${fmt(c.gasto_puerco_anual_hab)})<br>Gasto total estimado en carne: $${c.gasto_carne_anual_mdp.toLocaleString("es-MX")} millones al año`).addTo(capaCentros));
 
-  pla.forEach(p => L.marker([p.lat, p.lon], {
+  const marcadores = new Map();
+  pla.forEach(p => marcadores.set(p, L.marker([p.lat, p.lon], {
     icon: L.divIcon({ className: "", html: '<div style="width:11px;height:11px;background:#0f766e;border:1.5px solid #fff;box-shadow:0 0 0 1px #0f766e"></div>', iconSize: [11, 11] }),
-  }).bindPopup(`<b>${p.planta}</b> · alimento balanceado<br>${p.localidad}, ${p.municipio}, ${p.estado}<br>${p.personal_ocupado}<br><small>En el DENUE desde ${p.fecha_alta}</small>`).addTo(capaPlantas));
+    title: p.planta, alt: p.planta,
+  }).bindTooltip(esc(p.planta), { direction: "top", offset: [0, -6] })
+    .bindPopup(`<b>${esc(p.planta)}</b><br>${p.raz_social ? esc(p.raz_social) + "<br>" : ""}Alimento balanceado · ${esc(p.personal_ocupado)}<br>${esc(p.localidad)}, ${esc(p.municipio)}, ${esc(p.estado)}<br><small>En el DENUE desde ${esc(p.fecha_alta)}</small>`)
+    .addTo(capaPlantas)));
+
+  // Lista de plantas por estado; clic = centrar el mapa y abrir su ventana
+  document.getElementById("nPlantas").textContent = pla.length;
+  const lista = document.getElementById("listaPlantas");
+  lista.innerHTML = ESTADOS.filter(e => activos.has(e)).map(e => {
+    const delEstado = pla.filter(p => p.estado === e);
+    return delEstado.length ? `<h3>${e} (${delEstado.length})</h3><ol>` + delEstado.map(p =>
+      `<li data-i="${pla.indexOf(p)}">${esc(p.planta)} <span class="det">· ${esc(p.municipio)}</span></li>`).join("") + "</ol>" : "";
+  }).join("");
+  lista.querySelectorAll("li").forEach(li => li.addEventListener("click", () => {
+    const p = pla[+li.dataset.i];
+    mapa.setView([p.lat, p.lon], Math.max(mapa.getZoom(), 12));
+    marcadores.get(p).openPopup();
+  }));
 
   // Sitio sugerido: la cabecera seleccionada que alcanza más cerdos dentro del radio
   let mejor = null;
@@ -256,15 +296,18 @@ function actualizar() {
   document.getElementById("kMun").textContent = fmt(mun.length);
   document.getElementById("kPob").textContent = fmt(cen.reduce((t, c) => t + c.poblacion, 0));
   document.getElementById("kPlantas").textContent = fmt(pla.length);
+  document.getElementById("kTon").textContent = fmt(cen.reduce((t, c) => t + ton(c), 0));
 
   const rec = document.getElementById("recomendacion");
   if (mejor) {
     const s = mejor.sitio;
     const pobRadio = cen.filter(c => km(s, c) <= radio).reduce((t, c) => t + c.poblacion, 0);
+    const tonRadio = pobRadio * kg / 1000;
     const pct = totCerdos ? Math.round(100 * mejor.cerdos / totCerdos) : 0;
     rec.innerHTML = `<b>Recomendación:</b> poner el centro de distribución en <b>${s.municipio}, ${s.estado}</b>. ` +
       `A ${radio} km alcanza <b>${fmt(mejor.cerdos)} cerdos</b> (${pct}% de la selección), ` +
-      `${fmt(pobRadio)} habitantes en centros de población y compite con ${mejor.competencia} planta${mejor.competencia === 1 ? "" : "s"} de alimento.`;
+      `${fmt(pobRadio)} habitantes en centros de población (≈ ${fmt(tonRadio)} t de carne de cerdo al año con ${kg} kg por habitante) ` +
+      `y compite con ${mejor.competencia} planta${mejor.competencia === 1 ? "" : "s"} de alimento.`;
     L.circle([s.lat, s.lon], { radius: radio * 1000, color: "#111827", weight: 1.5, dashArray: "6 6", fill: false }).addTo(capaSitio);
     L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "estrella", html: "★", iconSize: [26, 26] }), zIndexOffset: 1000 })
       .bindPopup(`<b>Sitio sugerido:</b> ${s.municipio} (${s.cabecera})<br>${fmt(mejor.cerdos)} cerdos a ${radio} km`).addTo(capaSitio);
@@ -273,7 +316,7 @@ function actualizar() {
   }
 }
 
-[sCerdos, sPob, sRadio].forEach(s => s.addEventListener("input", actualizar));
+[sCerdos, sPob, sRadio, sKg].forEach(s => s.addEventListener("input", actualizar));
 cajaEstados.addEventListener("change", actualizar);
 actualizar();
 </script>

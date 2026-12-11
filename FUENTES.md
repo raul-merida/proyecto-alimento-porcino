@@ -57,14 +57,15 @@ Todos los datos son abiertos y públicos. Ninguno identifica a una persona.
 
 | Columna | Qué es |
 |---|---|
-| `planta` | Identificador anónimo (Planta 1 a Planta 27) |
+| `planta` | Nombre del establecimiento tal como aparece en el DENUE (`nom_estab`) |
+| `raz_social` | Razón social del DENUE (vacía si no la publica) |
 | `codigo_act`, `nombre_act` | SCIAN 311110, Elaboración de alimentos balanceados para animales |
 | `personal_ocupado` | Rango de personas que trabajan en la planta |
 | `estado`, `municipio`, `localidad`, `lat`, `lon` | Ubicación |
 | `fecha_alta` | Mes en que el establecimiento entró al DENUE |
 
 - **Fuente:** INEGI, DENUE versión 11/2026, Industrias manufactureras (sectores 31-33): <https://www.inegi.org.mx/app/descarga/?ti=6> (`denue_00_31-33_csv.zip`).
-- **Datos que se quitaron:** nombre del establecimiento, razón social, dirección, teléfono, correo y página web.
+- **Datos que se quitaron:** dirección, teléfono, correo y página web. El nombre y la razón social se conservan (versión 2) para identificar a la competencia.
 - **Por estado:** Yucatán 21 (Mérida 10, Umán 6), Campeche 3, Tabasco 2, Quintana Roo 1.
 
 ## Cómo se generan y se verifican

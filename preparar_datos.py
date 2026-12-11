@@ -8,7 +8,7 @@ Lee los archivos originales de INEGI de datos_crudos/ y escribe en datos/:
 - centros_poblacion.csv: localidades de 10,000 habitantes o más (Censo de
   Población 2020) con el gasto en carne por habitante de su estado (ENIGH 2024).
 - plantas_alimento.csv: plantas de alimento balanceado (DENUE, SCIAN 311110),
-  sin nombres, razón social, dirección ni contacto.
+  con su nombre de establecimiento y razón social, sin dirección ni contacto.
 - consumo_carne_estado.csv: gasto en carne por habitante por estado (ENIGH 2024).
 
 Uso:
@@ -144,15 +144,17 @@ denue.columns = denue.columns.str.strip().str.lower()
 plantas = denue[denue["cve_ent"].str.zfill(2).isin(ESTADOS) & (denue["codigo_act"] == "311110")].copy()
 plantas["cve_ent"] = plantas["cve_ent"].str.zfill(2)
 plantas.insert(0, "estado", plantas["cve_ent"].map(lambda c: ESTADOS[c][1]))
-# Solo campos sin datos personales: sin nombre, razón social, dirección, teléfono, correo ni web.
+# Nombre del establecimiento y razón social tal como los publica el DENUE;
+# sin dirección, teléfono, correo ni web.
 plantas = plantas[
-    ["cve_ent", "estado", "codigo_act", "nombre_act", "per_ocu", "municipio", "localidad", "latitud", "longitud", "fecha_alta"]
-].rename(columns={"per_ocu": "personal_ocupado", "latitud": "lat", "longitud": "lon"})
+    ["nom_estab", "raz_social", "cve_ent", "estado", "codigo_act", "nombre_act", "per_ocu", "municipio", "localidad",
+     "latitud", "longitud", "fecha_alta"]
+].rename(columns={"nom_estab": "planta", "per_ocu": "personal_ocupado", "latitud": "lat", "longitud": "lon"})
 texto = plantas.columns.drop(["lat", "lon"])
 plantas[texto] = plantas[texto].apply(lambda c: c.str.strip())
+plantas["raz_social"] = plantas["raz_social"].fillna("")
 plantas[["lat", "lon"]] = plantas[["lat", "lon"]].astype(float)
-plantas = plantas.sort_values(["estado", "municipio", "localidad"]).reset_index(drop=True)
-plantas.insert(0, "planta", [f"Planta {i + 1}" for i in range(len(plantas))])
+plantas = plantas.sort_values(["estado", "municipio", "localidad", "planta"]).reset_index(drop=True)
 plantas.to_csv(salida / "plantas_alimento.csv", index=False, encoding="utf-8")
 
 # --- 5. Verificación ----------------------------------------------------------
