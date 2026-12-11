@@ -79,6 +79,17 @@ plantas_merida_uman = int(pla.municipio.isin(["Mérida", "Umán"]).sum())
 pob_centros_estado = cen.groupby("estado").poblacion.sum().sort_values(ascending=False)
 ton_por_kg = cen.poblacion.sum() / 1000  # toneladas al año por cada kg de consumo por habitante
 hocaba = r50[r50.municipio == "Hocabá"].iloc[0]
+
+# Granjas porcícolas de Yucatán (SEMARNAT), si están en la carpeta de datos
+HAY_GRANJAS = (datos / "granjas_semarnat.csv").exists()
+if HAY_GRANJAS:
+    gra = pd.read_csv(datos / "granjas_semarnat.csv")
+    gra_cap = gra[gra.capacidad.notna()]
+    sitio = mun[mun.municipio == mejor.municipio].iloc[0]
+    gra_cerca = gra_cap[[km(sitio, g) <= RADIO for g in gra_cap.itertuples()]]
+    limites_tramos = list(range(0, 55_000, 5_000)) + [float("inf")]
+    etiquetas_tramos = [f"{a // 1000}–{(a + 5000) // 1000}" for a in range(0, 50_000, 5_000)] + ["50 o más"]
+    tramos = pd.cut(gra_cap.capacidad, limites_tramos, right=False, labels=etiquetas_tramos).value_counts().reindex(etiquetas_tramos)
 fuera_yuc = r50[r50.estado != "Yucatán"].iloc[0]
 
 # ---------------------------------------------------------------------------
@@ -391,6 +402,29 @@ s.notes_slide.notes_text_frame.text = (
     + ". Tabasco tiene más unidades que nadie pero casi todas con 1 o 2 cerdos: el cliente de un centro de distribución está en Yucatán.")
 
 # ---------------------------------------------------------------------------
+# 5b. Granjas porcícolas de SEMARNAT (solo si datos/ trae granjas_semarnat.csv)
+# ---------------------------------------------------------------------------
+if HAY_GRANJAS:
+    s = nueva()
+    titulo(s, f"SEMARNAT ubica {len(gra_cap)} granjas de más de 1,000 cerdos en Yucatán; {len(gra_cerca)} están a {RADIO} km de {mejor.municipio}")
+    grafica(s, XL_CHART_TYPE.COLUMN_CLUSTERED, 0.6, 2.3, 8.0, 4.4, list(tramos.index), [("Granjas", [int(v) for v in tramos.values])],
+            [CERDO], ancho_hueco=40, nombre="Gráfica granjas por capacidad")
+    texto(s, 0.6, 1.95, 8.0, 0.3, "Granjas por capacidad, en miles de cerdos (tramos de 5,000, como la barra del mapa)", size=14, bold=True,
+          color=TENUE, nombre="Subtítulo gráfica")
+    cifra(s, 9.1, 2.5, 3.6, fmt(gra_cap.capacidad.sum()), f"cerdos de capacidad en las {len(gra_cap)} granjas", color=OSCURO, size=36)
+    cifra(s, 9.1, 4.4, 3.6, f"{100 * gra_cerca.capacidad.sum() / gra_cap.capacidad.sum():.0f}%",
+          f"de esa capacidad está a {RADIO} km de {mejor.municipio} ({fmt(gra_cerca.capacidad.sum())} cerdos)", size=36)
+    fuente(s, "Fuente: SEMARNAT, Dictamen Diagnóstico Ambiental de la Actividad Porcícola en Yucatán. Solo Yucatán; no es el padrón de SENASICA.")
+    numero_pagina(s)
+    s.notes_slide.notes_text_frame.text = (
+        f"Granjas con capacidad registrada (más de 1,000 cerdos): {len(gra_cap)}; además hay {len(gra) - len(gra_cap)} granjas probables "
+        "sin dato de capacidad (10 naves o más), que el mapa muestra en gris solo con la barra en 0. "
+        "Por tramo: " + "; ".join(f"{t}: {v}" for t, v in tramos.items())
+        + f". Dentro de {RADIO} km de {mejor.municipio}: {len(gra_cerca)} granjas con capacidad, {fmt(gra_cerca.capacidad.sum())} cerdos. "
+        "Confirma la recomendación con datos de cada granja, no solo de la cabecera municipal. "
+        "En el mapa, la barra de granjas va de 0 a 50,000 cerdos de 5,000 en 5,000.")
+
+# ---------------------------------------------------------------------------
 # 6. Mercado de carne
 # ---------------------------------------------------------------------------
 s = nueva()
@@ -551,7 +585,10 @@ s.notes_slide.notes_text_frame.text = (
 s = nueva(oscuro=True)
 titulo(s, "Límites de los datos y lo que pediríamos para decidir mejor", oscuro=True)
 limites = [
-    ("Ubicación aproximada", "No hay datos abiertos de cada granja: los cerdos se ubican en la cabecera de su municipio. Pediríamos el padrón de granjas de SENASICA."),
+    ("Ubicación aproximada",
+     "Solo Yucatán tiene granjas ubicadas (SEMARNAT); en los demás estados los cerdos están en la cabecera municipal. Pediríamos el padrón de SENASICA."
+     if HAY_GRANJAS else
+     "No hay datos abiertos de cada granja: los cerdos se ubican en la cabecera de su municipio. Pediríamos el padrón de granjas de SENASICA."),
     ("Granjas integradas", "Las granjas grandes pueden fabricar su propio alimento. Pediríamos cuánto compran a terceros."),
     ("Fechas y distancias", "Censo de 2022, DENUE de 2026 y distancias en línea recta. Pediríamos tiempos reales por carretera."),
 ]
@@ -561,9 +598,11 @@ for i, (cab, cuerpo) in enumerate(limites):
     texto(s, x + 0.3, 2.3, 3.2, 0.45, cab, size=20, bold=True, color=AMBAR, nombre=f"Encabezado {cab}")
     texto(s, x + 0.3, 2.9, 3.2, 2.5, cuerpo, size=16, color=BLANCO, nombre=f"Texto {cab}")
 texto(s, 0.6, 5.85, 12.1, 0.8, [[("Mapa interactivo: ", {"bold": True, "color": AMBAR}),
-                                 (f"{MAPA} — cambia estados, cerdos, habitantes, radio y kg de cerdo por habitante para ver otros escenarios.",
+                                 (f"{MAPA} — cambia estados, cerdos, habitantes, radio, kg de cerdo por habitante"
+                                  + (" y tamaño de granja" if HAY_GRANJAS else "") + " para ver otros escenarios.",
                                   {"color": BLANCO})]], size=16, nombre="Mapa")
-fuente(s, "Fuentes: INEGI, Censo Agropecuario 2022; Censo de Población 2020 (ITER); ENIGH 2024; DENUE 11/2026.", oscuro=True)
+fuente(s, "Fuentes: INEGI, Censo Agropecuario 2022; Censo de Población 2020 (ITER); ENIGH 2024; DENUE 11/2026"
+          + ("; SEMARNAT, granjas porcícolas de Yucatán." if HAY_GRANJAS else "."), oscuro=True)
 numero_pagina(s, 10, oscuro=True)
 s.notes_slide.notes_text_frame.text = (
     "Cómo cambiarían la conclusión: si las granjas grandes del corredor Maxcanú-Opichén-Muna fabrican su propio alimento, "

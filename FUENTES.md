@@ -68,6 +68,23 @@ Todos los datos son abiertos y públicos. Ninguno identifica a una persona.
 - **Datos que se quitaron:** dirección, teléfono, correo y página web. El nombre y la razón social se conservan (versión 2) para identificar a la competencia.
 - **Por estado:** Yucatán 21 (Mérida 10, Umán 6), Campeche 3, Tabasco 2, Quintana Roo 1.
 
+### `granjas_semarnat.csv`: 113 granjas porcícolas de Yucatán
+
+| Columna | Qué es |
+|---|---|
+| `clave` | Clave de la granja en la base de SEMARNAT |
+| `lat`, `lon`, `municipio` | Ubicación de la granja |
+| `naves` | Número de naves (2 sin dato) |
+| `capacidad` | Capacidad en cerdos (16 granjas "probables" sin dato: 10 naves o más) |
+
+- **Fuente:** SEMARNAT, base de datos del Dictamen Diagnóstico Ambiental de la Actividad Porcícola en Yucatán: <https://www.gob.mx/cms/uploads/attachment/file/814989/base_datos.pdf>. Tomado de `ventas_alimentos_balanceados/datos/granjas.csv`.
+- **Cobertura:** solo Yucatán. No es el padrón de granjas de SENASICA, que no está en datos abiertos.
+- **Uso:** capa de granjas del mapa (barra de 0 a 50,000 cerdos, de 5,000 en 5,000) y diapositiva de granjas. Los generadores la usan solo si el archivo está en la carpeta de datos.
+
+### `datos_sin_keken/`
+
+Copia de `datos/` hecha por `quitar_keken.py`: igual en todo, salvo `plantas_alimento.csv`, que no incluye los 6 establecimientos de Kekén (Grupo Porcícola Mexicano).
+
 ## Cómo se generan y se verifican
 
 Desde la carpeta del proyecto:

@@ -32,7 +32,13 @@ paquete = {
     "plantas": plantas[["planta", "raz_social", "estado", "municipio", "localidad", "lat", "lon", "personal_ocupado",
                         "fecha_alta"]].fillna("").to_dict("records"),
     "consumo": consumo.to_dict("records"),
+    "granjas": [],
 }
+# Granjas porcícolas de Yucatán (SEMARNAT). Opcional: si no está el archivo, el mapa no muestra esa capa.
+if (datos / "granjas_semarnat.csv").exists():
+    granjas = pd.read_csv(datos / "granjas_semarnat.csv")
+    granjas = granjas.astype(object).where(granjas.notna(), None)  # capacidad o naves sin dato -> null en JSON
+    paquete["granjas"] = granjas[["clave", "municipio", "lat", "lon", "naves", "capacidad"]].to_dict("records")
 
 PLANTILLA = r"""<!DOCTYPE html>
 <html lang="es">
@@ -82,6 +88,9 @@ PLANTILLA = r"""<!DOCTYPE html>
   table.consumo td, table.consumo th { padding: 3px 4px; text-align: right; border-bottom: 1px solid var(--borde); }
   table.consumo td:first-child, table.consumo th:first-child { text-align: left; }
   .control label.titulo output#vKg { color: var(--centros); }
+  .control label.titulo output#vGranja { color: #78350f; }
+  .rombo { background: #78350f; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #78350f; transform: rotate(45deg); }
+  .rombo.sin { background: #a8a29e; box-shadow: 0 0 0 1px #57534e; }
   .plantas-lista h3 { font-size: .82rem; margin: 10px 0 4px; }
   .plantas-lista ol { margin: 0; padding-left: 20px; font-size: .78rem; line-height: 1.35; }
   .plantas-lista li { margin-bottom: 3px; cursor: pointer; }
@@ -121,6 +130,11 @@ PLANTILLA = r"""<!DOCTYPE html>
     <input type="range" id="kg" min="0" max="50" step="5" value="25">
     <div class="marcas"><span>0 kg/año</span><span>50 kg/año</span></div>
   </div>
+  <div class="control" id="controlGranjas">
+    <label class="titulo" for="minGranja">Granjas SEMARNAT con capacidad de al menos <output id="vGranja"></output></label>
+    <input type="range" id="minGranja" min="0" max="50000" step="5000" value="0">
+    <div class="marcas"><span>0 cerdos (todas)</span><span>50,000 cerdos</span></div>
+  </div>
 
   <h2>Números clave de la selección</h2>
   <div class="kpis">
@@ -128,6 +142,7 @@ PLANTILLA = r"""<!DOCTYPE html>
     <div class="kpi"><div class="v" id="kMun"></div><div class="e">municipios con granjas seleccionados</div></div>
     <div class="kpi"><div class="v" id="kPob"></div><div class="e">habitantes en centros de población</div></div>
     <div class="kpi"><div class="v" id="kPlantas"></div><div class="e">plantas de alimento (competencia)</div></div>
+    <div class="kpi" style="grid-column: span 2" id="kpiGranjas"><div class="v" id="kGranjas"></div><div class="e">granjas porcícolas de SEMARNAT en el mapa (solo Yucatán) y su capacidad en cerdos</div></div>
     <div class="kpi" style="grid-column: span 2"><div class="v" id="kTon"></div><div class="e">toneladas de carne de cerdo al año que consumirían esos centros de población (habitantes × kg)</div></div>
   </div>
   <div class="recomendacion" id="recomendacion"></div>
@@ -137,6 +152,7 @@ PLANTILLA = r"""<!DOCTYPE html>
     <div><span class="punto" style="background:var(--cerdos)"></span>Cerdos por municipio (tamaño = número de cerdos)</div>
     <div><span class="punto" style="background:var(--centros)"></span>Centro de población (tamaño = consumo estimado de carne de cerdo; tono = gasto en carne por habitante del estado)</div>
     <div><span class="punto" style="background:var(--plantas); border-radius:2px"></span>Planta de alimento balanceado (pasa el cursor para ver su nombre)</div>
+    <div id="leyendaGranjas"><span class="punto rombo" style="width:10px;height:10px;border-radius:0"></span>Granja porcícola SEMARNAT (tamaño = capacidad; gris = sin dato de capacidad)</div>
     <div><span class="estrella" style="font-size:16px;line-height:16px">★</span>Sitio sugerido y su radio de reparto</div>
   </div>
 
@@ -151,9 +167,12 @@ PLANTILLA = r"""<!DOCTYPE html>
     INEGI, Censo de Población y Vivienda 2020, ITER (población y coordenadas de localidades);
     INEGI, ENIGH 2024, tabulados por entidad federativa, cuadros 1.1 y 4.4 (gasto en carnes de los hogares);
     INEGI, DENUE 11/2026, SCIAN 311110 (plantas de alimento balanceado; nombre y razón social como aparecen en el DENUE).<br>
+    <span id="fuenteGranjas"><b>Granjas:</b> SEMARNAT, base de datos del Dictamen Diagnóstico Ambiental de la Actividad Porcícola en Yucatán
+    (granjas con más de 1,000 cerdos y su capacidad; las "probables" no tienen dato de capacidad y solo aparecen con la barra en 0).
+    Solo cubre Yucatán; no es el padrón de SENASICA, que no es público.<br></span>
     <b>Consumo:</b> toneladas = habitantes del centro de población × kg de carne de cerdo por habitante al año ÷ 1,000.
     Los kg son un supuesto que eliges con la barra (0 a 50, de 5 en 5); no es un dato medido por localidad.<br>
-    <b>Límites:</b> los cerdos se ubican en la cabecera de su municipio porque no hay datos abiertos de cada granja;
+    <b>Límites:</b> los cerdos del Censo Agropecuario se ubican en la cabecera de su municipio porque no hay datos abiertos de cada granja para los 4 estados;
     el gasto en carne es un promedio estatal (todas las localidades de un estado tienen el mismo valor);
     las distancias son en línea recta.
   </div>
@@ -188,6 +207,7 @@ fondoEsri.on("tileerror", () => {
 mapa.fitBounds(L.latLngBounds([...DATOS.municipios, ...DATOS.centros].map(p => [p.lat, p.lon])), { padding: [20, 20] });
 
 const capaMunicipios = L.layerGroup().addTo(mapa);
+const capaGranjas = L.layerGroup().addTo(mapa);
 const capaCentros = L.layerGroup().addTo(mapa);
 const capaPlantas = L.layerGroup().addTo(mapa);
 const capaSitio = L.layerGroup().addTo(mapa);
@@ -206,6 +226,9 @@ const sCerdos = document.getElementById("minCerdos");
 const sPob = document.getElementById("minPob");
 const sRadio = document.getElementById("radio");
 const sKg = document.getElementById("kg");
+const sGranja = document.getElementById("minGranja");
+const hayGranjas = DATOS.granjas.length > 0;
+if (!hayGranjas) ["controlGranjas", "kpiGranjas", "leyendaGranjas", "fuenteGranjas"].forEach(id => document.getElementById(id).remove());
 sCerdos.max = maxCerdos; sCerdos.value = 10000;
 sPob.max = maxPob; sPob.value = 10000;
 document.getElementById("maxCerdosTxt").textContent = fmt(maxCerdos);
@@ -247,8 +270,23 @@ function actualizar() {
   const mun = DATOS.municipios.filter(m => activos.has(m.estado) && m.cerdos_total >= minC);
   const cen = DATOS.centros.filter(c => activos.has(c.estado) && c.poblacion >= minP);
   const pla = DATOS.plantas.filter(p => activos.has(p.estado));
+  // Granjas SEMARNAT (solo Yucatán). Con la barra en 0 se ven todas, también las que no tienen dato de capacidad.
+  const minG = hayGranjas ? +sGranja.value : 0;
+  const gra = DATOS.granjas.filter(g => activos.has("Yucatán") && (minG === 0 || (g.capacidad !== null && g.capacidad >= minG)));
+  if (hayGranjas) document.getElementById("vGranja").textContent = fmt(minG) + " cerdos";
 
-  capaMunicipios.clearLayers(); capaCentros.clearLayers(); capaPlantas.clearLayers(); capaSitio.clearLayers();
+  capaMunicipios.clearLayers(); capaCentros.clearLayers(); capaPlantas.clearLayers(); capaSitio.clearLayers(); capaGranjas.clearLayers();
+
+  gra.forEach(g => {
+    const lado = g.capacidad === null ? 7 : Math.round(6 + Math.sqrt(g.capacidad) / 25);
+    L.marker([g.lat, g.lon], {
+      icon: L.divIcon({ className: "", html: `<div class="rombo${g.capacidad === null ? " sin" : ""}" style="width:${lado}px;height:${lado}px"></div>`, iconSize: [lado, lado] }),
+      title: `Granja ${g.clave}`, alt: `Granja ${g.clave}`,
+    }).bindPopup(`<b>Granja ${esc(g.clave)}</b> · ${esc(g.municipio)}, Yucatán<br>` +
+      (g.capacidad === null ? "Capacidad: sin dato (granja probable)" : `Capacidad: <b>${fmt(g.capacidad)} cerdos</b>`) +
+      (g.naves === null ? "" : `<br>${fmt(g.naves)} naves`) + `<br><small>Fuente: SEMARNAT, dictamen de la actividad porcícola en Yucatán</small>`)
+      .addTo(capaGranjas);
+  });
 
   mun.forEach(m => L.circleMarker([m.lat, m.lon], {
     radius: 4 + Math.sqrt(m.cerdos_total) / 30, color: "#7c2d12", weight: 1, fillColor: "#c2410c", fillOpacity: .55,
@@ -299,6 +337,8 @@ function actualizar() {
   document.getElementById("kPob").textContent = fmt(cen.reduce((t, c) => t + c.poblacion, 0));
   document.getElementById("kPlantas").textContent = fmt(pla.length);
   document.getElementById("kTon").textContent = fmt(cen.reduce((t, c) => t + ton(c), 0));
+  const capacidad = lista => lista.reduce((t, g) => t + (g.capacidad || 0), 0);
+  if (hayGranjas) document.getElementById("kGranjas").textContent = `${fmt(gra.length)} granjas · ${fmt(capacidad(gra))} cerdos`;
 
   const rec = document.getElementById("recomendacion");
   if (mejor) {
@@ -309,7 +349,12 @@ function actualizar() {
     rec.innerHTML = `<b>Recomendación:</b> poner el centro de distribución en <b>${s.municipio}, ${s.estado}</b>. ` +
       `A ${radio} km alcanza <b>${fmt(mejor.cerdos)} cerdos</b> (${pct}% de la selección), ` +
       `${fmt(pobRadio)} habitantes en centros de población (≈ ${fmt(tonRadio)} t de carne de cerdo al año con ${kg} kg por habitante) ` +
-      `y compite con ${mejor.competencia} planta${mejor.competencia === 1 ? "" : "s"} de alimento.`;
+      `y compite con ${mejor.competencia} planta${mejor.competencia === 1 ? "" : "s"} de alimento.` +
+      (hayGranjas ? (() => {
+        const cerca = gra.filter(g => km(s, g) <= radio);
+        return ` En el radio hay <b>${fmt(cerca.length)} granjas de SEMARNAT</b> con ${fmt(capacidad(cerca))} cerdos de capacidad` +
+          (minG ? ` (de ${fmt(minG)} cerdos o más).` : ".");
+      })() : "");
     L.circle([s.lat, s.lon], { radius: radio * 1000, color: "#111827", weight: 1.5, dashArray: "6 6", fill: false }).addTo(capaSitio);
     L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "estrella", html: "★", iconSize: [26, 26] }), zIndexOffset: 1000 })
       .bindPopup(`<b>Sitio sugerido:</b> ${s.municipio} (${s.cabecera})<br>${fmt(mejor.cerdos)} cerdos a ${radio} km`).addTo(capaSitio);
@@ -318,7 +363,7 @@ function actualizar() {
   }
 }
 
-[sCerdos, sPob, sRadio, sKg].forEach(s => s.addEventListener("input", actualizar));
+[sCerdos, sPob, sRadio, sKg, sGranja].filter(Boolean).forEach(s => s.addEventListener("input", actualizar));
 cajaEstados.addEventListener("change", actualizar);
 actualizar();
 </script>
